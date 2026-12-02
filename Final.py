@@ -1,0 +1,361 @@
+from cmath import phase
+from pdb import line_prefix
+from re import L
+
+import pgzrun
+from pgzero.builtins import *
+
+TILE_SIZE = 16
+MAP_WIDTH = 70
+MAP_HEIGHT = 70
+SCALE = 7
+
+WIDTH = 1920
+HEIGHT = 1080
+
+player_sprites = [Sprite("orb_spritesheet", frame_width=7, frame_height=16, row=1, frames=7, fps=5)]
+
+player = Actor(player_sprites[0], scale=4)
+maps_index = 0
+maps = ["tutorial.tmx", "level1.tmx"]
+level = load_tile_map(maps[maps_index], scale=7)
+background = level["background"]
+winhole = level["winhole"]
+collectables = level["collectables"]
+walls = level["walls"]
+hazards = level["Hazards"]
+removeable_walls = level["removeable_walls"]
+doors = level["doors"]
+starts_x = [12, 38]
+starts_y = [16, 38]
+phase_cords = [(13, 26), (14, 39)]
+fall_cords = [(11, 12), (38, 48)]
+smash_cords = [(25, 49), (24, 24)]
+key_cords = [(0, 0), (22, 15)]
+doors_pos = {0: [(0, 0)], 1: [(29, 23), (29, 24)]}
+current_door_pos = []
+doors_index = 0
+
+gravity = 0.5
+momentum = 3
+smash_ability = False
+fall_speed_ability = False
+phase_ability = False
+phasing = False
+inAir = False
+item_collect = False
+key_gotten = False
+fastfall = False
+
+pop_up_box = Rect(600, HEIGHT - 270, 800, 200)
+pop_up_text = {
+    "air control": [
+        "You got the Air Control ability!",
+        "With this ability you can press UP to fall a lot slower in air.",
+        "Additionally, you can press DOWN to go twice as fast when falling.",
+    ],
+    "phase": [
+        "You got the Phase ability!",
+        "With this ability you can phase through any stationary hazards by holding Left Shift.",
+    ],
+    "smash": [
+        "You got the SMASH ability!",
+        "With this ability you can SMASH through breakable walls when fast falling.",
+    ],
+    "key": ["You got a key! A door should now be open."],
+}
+current_line = []
+line_index = 0
+in_window = False
+
+
+def start():
+    global \
+        level, \
+        background, \
+        winhole, \
+        collectables, \
+        walls, \
+        hazards, \
+        removeable_walls, \
+        gravity, \
+        momentum, \
+        smash_ability, \
+        fall_speed_ability, \
+        phase_ability, \
+        phasing, \
+        inAir, \
+        item_collect, \
+        line_index, \
+        current_line, \
+        in_window, \
+        key_gotten, \
+        doors, \
+        maps_index, \
+        doors_index, \
+        current_door_pos
+
+    # to reset when game restarts
+    if maps_index not in range(len(maps)):
+        maps_index = 0
+    level = load_tile_map(maps[maps_index], scale=7)
+    background = level["background"]
+    winhole = level["winhole"]
+    collectables = level["collectables"]
+    walls = level["walls"]
+    hazards = level["Hazards"]
+    removeable_walls = level["removeable_walls"]
+    doors = level["doors"]
+
+    player.pos = level.map_to_pos(starts_x[maps_index], starts_y[maps_index])
+    player.velocity_x = 0
+    player.velocity_y = 0
+
+    gravity = 0.5
+    momentum = 3
+    smash_ability = False
+    fall_speed_ability = False
+    phase_ability = False
+    phasing = False
+    inAir = False
+    item_collect = False
+    key_gotten = False
+
+    current_line = []
+    line_index = 0
+    in_window = False
+    current_door_pos = []
+    doors_index = 0
+
+
+def draw():
+    match game.state:
+        case "playing":
+            screen.clear()
+            level.draw()
+            player.draw()
+
+        case "lost":
+            screen.clear()
+            level.draw()
+            screen.draw.text("Game Over", (WIDTH // 2, HEIGHT // 2), fontsize=36, color="red")
+
+        case "win level":
+            screen.clear()
+            screen.fill("darkblue")
+            screen.draw.line(
+                start=(WIDTH // 2 - 600, HEIGHT // 2 - 130),
+                end=(WIDTH // 2 + 600, HEIGHT // 2 - 130),
+                width=10,
+                color="white",
+            )
+            screen.draw.text(
+                "Level Clear!",
+                center=(WIDTH // 2, HEIGHT // 2 - 200),
+                fontname="pixel_font",
+                fontsize=124,
+                color="white",
+            )
+            screen.draw.text(
+                "To go to next level press:",
+                center=(WIDTH // 2, HEIGHT // 2),
+                fontname="pixel_font",
+                fontsize=64,
+                color="white",
+            )
+            if game.frame_count % 90 in range(0, 45):
+                screen.draw.text(
+                    "Enter",
+                    center=(WIDTH // 2, HEIGHT // 2 + 100),
+                    fontname="pixel_font",
+                    fontsize=100,
+                    color="white",
+                )
+        case "Pop Up":
+            screen.clear()
+            level.draw()
+            player.draw()
+            drawPopUpBox()
+
+
+def update():
+    global gravity, phase_ability, phasing, fastfall
+
+    if game.state == "lost":
+        return
+    if game.state == "Pop Up":
+        return
+    if game.state == "win level":
+        return
+
+    level.follow(player)
+
+    player.velocity_y += gravity
+    # Cap speed if not gotten fall ability
+    if player.velocity_y >= 55 and fall_speed_ability is False:
+        player.velocity_y = 55
+    player.x += player.velocity_x
+    player.y += player.velocity_y
+    collisions()
+    if keyboard.LSHIFT and phase_ability:
+        phasing = True
+    else:
+        phasing = False
+
+    if inAir and fall_speed_ability:
+        if keyboard.UP:
+            gravity = 0.1
+            fastfall = False
+        elif keyboard.DOWN:
+            gravity = 1
+            fastfall = True
+        else:
+            gravity = 0.5
+            fastfall = False
+
+
+def on_key_down(key):
+    global \
+        smash_ability, \
+        fall_speed_ability, \
+        phase_ability, \
+        toggle_smash, \
+        toggle_fall_speed_ctrl, \
+        toggle_phasing, \
+        line_index, \
+        in_window, \
+        maps_index
+
+    if key == keys.RIGHT:
+        level.rotate(90, around=player, duration=0.25)
+    if key == keys.LEFT:
+        level.rotate(-90, around=player, duration=0.25)
+    if key == keys.SPACE:
+        level.rotate(180, around=player, duration=0.25)
+
+    if key == keys.RETURN:
+        match game.state:
+            case "Pop Up":
+                line_index += 1
+                if line_index == len(current_line):
+                    in_window = False
+                    game.state = "playing"
+            case "win level":
+                maps_index += 1
+                game.restart()
+    if key == keys.KP_3:
+        game.state = "win level"
+
+
+def collisions():
+    global \
+        inAir, \
+        power_ups, \
+        smash_ability, \
+        phase_ability, \
+        fall_speed_ability, \
+        in_window, \
+        line_index, \
+        current_line, \
+        key_gotten, \
+        current_door_pos, \
+        doors_index
+
+    # Walls
+    collision_index_walls = player.collidelist(walls)
+    if collision_index_walls != -1:
+        player.bottom = walls[collision_index_walls].top
+        player.velocity_y = 0
+
+    # Removeable Walls + Smash Ability
+    collision_index_removeablewalls = player.collidelist(removeable_walls)
+    if collision_index_removeablewalls != -1:
+        if smash_ability and player.velocity_y > 40 and fastfall:
+            removeable_walls.pop(collision_index_removeablewalls)
+            return
+        player.bottom = removeable_walls[collision_index_removeablewalls].top
+        player.velocity_y = 0
+
+    # Hazards + Phase Ability
+    collision_index_hazards = player.collidelist(hazards)
+    if collision_index_hazards != -1 and phasing is False:
+        game.lose(2)
+    elif collision_index_hazards != -1:
+        return
+
+    collision_index_doors = player.collidelist(doors)
+    if collision_index_doors != -1 and key_gotten is False:
+        player.bottom = doors[collision_index_doors].top
+        player.velocity_y = 0
+    elif key_gotten:
+        current_door_pos = doors_pos[maps_index]
+        for doors_index in range(len(current_door_pos)):
+            row, col = current_door_pos[doors_index]
+            door = doors.get_tile(row, col)
+            if door:
+                door.set_tile_image(0, 0)
+
+    # Power Ups
+    player_map_pos = level.pos_to_map(player.x, player.y)
+    collision_index_collectables = player.collidelist(collectables)
+    if collision_index_collectables != -1:
+        # Where abilities are located:
+        # (11, 12) = falling control ; (13, 26) = phase ability ; (25, 49) = smash ability
+        if player_map_pos == fall_cords[maps_index]:
+            collectables.pop(collision_index_collectables)
+            fall_speed_ability = True
+            current_line = pop_up_text["air control"]
+            line_index = 0
+            in_window = True
+            game.state = "Pop Up"
+        elif player_map_pos == phase_cords[maps_index]:
+            collectables.pop(collision_index_collectables)
+            phase_ability = True
+            current_line = pop_up_text["phase"]
+            line_index = 0
+            in_window = True
+            game.state = "Pop Up"
+        elif player_map_pos == smash_cords[maps_index]:
+            collectables.pop(collision_index_collectables)
+            smash_ability = True
+            current_line = pop_up_text["smash"]
+            line_index = 0
+            in_window = True
+            game.state = "Pop Up"
+        elif player_map_pos == key_cords[maps_index]:
+            collectables.pop(collision_index_collectables)
+            key_gotten = True
+            current_line = pop_up_text["key"]
+            line_index = 0
+            in_window = True
+            game.state = "Pop Up"
+        else:
+            return
+
+    # Win Condition
+    collision_index_winhole = player.collidelist(winhole)
+    if collision_index_winhole != -1:
+        game.state = "win level"
+
+    # Falling Detection
+    if collision_index_hazards == -1 and collision_index_walls == -1 and collision_index_removeablewalls == -1:
+        inAir = True
+    else:
+        inAir = False
+
+
+def drawPopUpBox():
+    if in_window:
+        screen.draw.filled_rect(pop_up_box, color="black")
+        screen.draw.rect(pop_up_box, color="white", width=10)
+        screen.draw.text(
+            current_line[line_index],
+            topleft=(pop_up_box.left + 20, pop_up_box.top + 20),
+            width=pop_up_box.width - 40,
+            color="white",
+            fontname="pixel_font",
+            fontsize=46,
+        )
+
+
+pgzrun.go()
