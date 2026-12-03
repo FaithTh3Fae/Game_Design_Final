@@ -1,4 +1,3 @@
-from cmath import phase
 from pdb import line_prefix
 from re import L
 
@@ -13,9 +12,15 @@ SCALE = 7
 WIDTH = 1920
 HEIGHT = 1080
 
-player_sprites = [Sprite("orb_spritesheet", frame_width=7, frame_height=16, row=1, frames=7, fps=5)]
-
-player = Actor(player_sprites[0], scale=4)
+# 0 = falling; 1 = landing; 2 = idle
+player_sprites = [
+    Sprite("ball", frame_width=32, frame_height=32, row=0, frames=4, fps=4, loop=False),
+    Sprite("ball", frame_width=32, frame_height=32, row=1, frames=4, fps=16, loop=False),
+    Sprite("ball", frame_width=32, frame_height=32, row=2, frames=1, fps=2, loop=False),
+]
+fall_particles_sprites = [Sprite("fall_particles", frame_width=32, frame_height=32, row=0, frames=4, fps=6)]
+player = Actor(player_sprites[2], scale=2)
+fall_particles = Actor(fall_particles_sprites[0], scale=3)
 maps_index = 0
 maps = ["tutorial.tmx", "level1.tmx"]
 level = load_tile_map(maps[maps_index], scale=7)
@@ -37,7 +42,6 @@ current_door_pos = []
 doors_index = 0
 
 gravity = 0.5
-momentum = 3
 smash_ability = False
 fall_speed_ability = False
 phase_ability = False
@@ -133,6 +137,8 @@ def draw():
         case "playing":
             screen.clear()
             level.draw()
+            if inAir:
+                fall_particles.draw()
             player.draw()
 
         case "lost":
@@ -197,6 +203,7 @@ def update():
     player.x += player.velocity_x
     player.y += player.velocity_y
     collisions()
+
     if keyboard.LSHIFT and phase_ability:
         phasing = True
     else:
@@ -212,6 +219,10 @@ def update():
         else:
             gravity = 0.5
             fastfall = False
+    animations()
+
+    fall_particles.bottom = player.bottom + 5
+    fall_particles.x = player.x
 
 
 def on_key_down(key):
@@ -356,6 +367,27 @@ def drawPopUpBox():
             fontname="pixel_font",
             fontsize=46,
         )
+
+
+falling_sprite = False
+
+
+def animations():
+    global falling_sprite
+    if inAir and falling_sprite is False:
+        player.sprite = player_sprites[0]
+        falling_sprite = True
+    elif inAir is False and falling_sprite:
+        player.sprite = player_sprites[1]
+        falling_sprite = False
+        fall_particles_sprites[0].fps = 2
+
+    if inAir:
+        if game.frame_count % 20 == 0:
+            fall_particles_sprites[0].fps += 1
+            fall_particles.sprite = fall_particles_sprites[0]
+    else:
+        fall_particles_sprites[0].fps = 2
 
 
 pgzrun.go()
