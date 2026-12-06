@@ -18,9 +18,16 @@ player_sprites = [
     Sprite("ball", frame_width=32, frame_height=32, row=1, frames=4, fps=16, loop=False),
     Sprite("ball", frame_width=32, frame_height=32, row=2, frames=1, fps=2, loop=False),
 ]
-fall_particles_sprites = [Sprite("fall_particles", frame_width=32, frame_height=32, row=0, frames=4, fps=6)]
+fall_particles_sprites = Sprite("fall_particles", frame_width=32, frame_height=32, row=0, frames=4, fps=6)
+wall_particles_sprites = Sprite("wall_particles", frame_width=16, frame_height=16, row=0, frames=4, fps=6, loop=False)
+
 player = Actor(player_sprites[2], scale=2)
-fall_particles = Actor(fall_particles_sprites[0], scale=3)
+fall_particles = Actor(fall_particles_sprites, scale=3)
+wall_particles = [
+    Actor(wall_particles_sprites, scale=7),
+    Actor(wall_particles_sprites, scale=7),
+    Actor(wall_particles_sprites, scale=7),
+]
 maps_index = 0
 maps = ["tutorial.tmx", "level1.tmx"]
 level = load_tile_map(maps[maps_index], scale=7)
@@ -97,7 +104,8 @@ def start():
         doors, \
         maps_index, \
         doors_index, \
-        current_door_pos
+        current_door_pos, \
+        i
 
     # to reset when game restarts
     if maps_index not in range(len(maps)):
@@ -112,11 +120,15 @@ def start():
     doors = level["doors"]
 
     player.pos = level.map_to_pos(starts_x[maps_index], starts_y[maps_index])
+    for wall_particle in wall_particles:
+        wall_particle.pos = level.map_to_pos(0, 0)
+        wall_particle.isShowing = False
+        wall_particle.velocity_y = 0
     player.velocity_x = 0
     player.velocity_y = 0
 
     gravity = 0.5
-    momentum = 3
+    i = 0
     smash_ability = False
     fall_speed_ability = False
     phase_ability = False
@@ -137,6 +149,7 @@ def draw():
         case "playing":
             screen.clear()
             level.draw()
+            draw_list(wall_particles)
             if inAir:
                 fall_particles.draw()
             player.draw()
@@ -194,7 +207,7 @@ def update():
     if game.state == "win level":
         return
 
-    level.follow(player)
+    level.follow(player, wall_particles)
 
     player.velocity_y += gravity
     # Cap speed if not gotten fall ability
@@ -254,8 +267,27 @@ def on_key_down(key):
             case "win level":
                 maps_index += 1
                 game.restart()
+
+    if key == keys.KP_1:
+        if fall_speed_ability:
+            fall_speed_ability = False
+        else:
+            fall_speed_ability = True
+    if key == keys.KP_2:
+        if smash_cords:
+            smash_ability = False
+        else:
+            smash_ability = True
     if key == keys.KP_3:
+        if phase_ability:
+            phase_ability = False
+        else:
+            phase_ability = True
+    if key == keys.KP_4:
         game.state = "win level"
+
+
+i = 0
 
 
 def collisions():
@@ -270,7 +302,8 @@ def collisions():
         current_line, \
         key_gotten, \
         current_door_pos, \
-        doors_index
+        doors_index, \
+        i
 
     # Walls
     collision_index_walls = player.collidelist(walls)
@@ -282,7 +315,12 @@ def collisions():
     collision_index_removeablewalls = player.collidelist(removeable_walls)
     if collision_index_removeablewalls != -1:
         if smash_ability and player.velocity_y > 40 and fastfall:
+            if i not in range(len(wall_particles)):
+                i = 0
+            wall_particles[i].pos = removeable_walls[collision_index_removeablewalls].pos
+            wall_particles[i].isShowing = True
             removeable_walls.pop(collision_index_removeablewalls)
+            i += 1
             return
         player.bottom = removeable_walls[collision_index_removeablewalls].top
         player.velocity_y = 0
@@ -373,21 +411,30 @@ falling_sprite = False
 
 
 def animations():
-    global falling_sprite
+    global falling_sprite, i
     if inAir and falling_sprite is False:
         player.sprite = player_sprites[0]
         falling_sprite = True
     elif inAir is False and falling_sprite:
         player.sprite = player_sprites[1]
         falling_sprite = False
-        fall_particles_sprites[0].fps = 2
+        fall_particles_sprites.fps = 2
 
     if inAir:
         if game.frame_count % 20 == 0:
-            fall_particles_sprites[0].fps += 1
-            fall_particles.sprite = fall_particles_sprites[0]
+            fall_particles_sprites.fps += 1
+            fall_particles.sprite = fall_particles_sprites
     else:
-        fall_particles_sprites[0].fps = 2
+        fall_particles_sprites.fps = 2
+
+    if wall_particles[i].isShowing:
+        wall_particles[i].velocity_y = player.velocity_y
+        wall_particles[i].y += wall_particles[i].velocity_y
+
+
+def draw_list(list):
+    for i in range(len(list)):
+        list[i].draw()
 
 
 pgzrun.go()
