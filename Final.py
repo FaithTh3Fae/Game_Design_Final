@@ -372,8 +372,8 @@ def on_key_down(key):
     #         phase_ability = False
     #     else:
     #         phase_ability = True
-    if key == keys.KP_4:
-        game.state = "win level"
+    # if key == keys.KP_4:
+    #     game.state = "win level"
     # if key == keys.KP_5:
     #     print(f"""Background: {len(background)}\n
     #             Walls: {len(walls)}\n
