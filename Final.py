@@ -67,6 +67,7 @@ key_gotten = False
 fastfall = False
 dash = False
 camTranslation = 0
+time = 0.0
 
 
 pop_up_box = Rect(600, HEIGHT - 270, 800, 200)
@@ -130,6 +131,7 @@ def start():
     # to reset when game restarts
     if maps_index not in range(len(maps)):
         maps_index = 0
+        game.state = "Win!"
     level = load_tile_map(maps[maps_index], scale=7)
     background = level["background"]
     winhole = level["winhole"]
@@ -186,7 +188,12 @@ def draw():
             if inAir:
                 fall_particles.draw()
             player.draw()
-
+            screen.draw.text(
+                f"Time Elapsed: {round(time / 1000, 2)}s",
+                topleft=(50, 50),
+                fontname="pixel_font",
+                fontsize=23,
+            )
             if phasing:
                 screen.draw.text(
                     f"Phase Seconds: {phasing_seconds}s",
@@ -202,6 +209,19 @@ def draw():
                 "Game Over", center=(WIDTH // 2, HEIGHT // 2), fontsize=92, fontname="pixel_font", color="red"
             )
 
+        case "Win!":
+            screen.clear()
+            screen.fill("darkgreen")
+            screen.draw.text(
+                "YOU WIN!", center=(WIDTH // 2, HEIGHT // 2), fontsize=92, fontname="pixel_font", color="green"
+            )
+            screen.draw.text(
+                f"You beat it in {round(time / 1000, 2)} seconds!",
+                center=(WIDTH // 2, HEIGHT // 2 + 100),
+                fontsize=68,
+                fontname="pixel_font",
+                color="green",
+            )
         case "win level":
             screen.clear()
             screen.fill("darkblue")
@@ -245,13 +265,16 @@ updateRunOnce = True
 
 
 def update():
-    global gravity, phase_ability, phasing, fastfall, camTranslation, updateRunOnce
+    global gravity, phase_ability, phasing, fastfall, camTranslation, updateRunOnce, time
 
     if game.state == "lost":
         music.pause()
         if updateRunOnce:
             sounds.game_over.play()
             updateRunOnce = False
+        return
+    if game.state == "Win!":
+        music.pause()
         return
     if game.state == "Pop Up":
         return
@@ -282,6 +305,7 @@ def update():
 
     fall_particles.bottom = player.bottom + 5
     fall_particles.x = player.x
+    time += 16.66666667
 
 
 music_toggle = True
@@ -348,8 +372,8 @@ def on_key_down(key):
     #         phase_ability = False
     #     else:
     #         phase_ability = True
-    # if key == keys.KP_4:
-    #     game.state = "win level"
+    if key == keys.KP_4:
+        game.state = "win level"
     # if key == keys.KP_5:
     #     print(f"""Background: {len(background)}\n
     #             Walls: {len(walls)}\n
