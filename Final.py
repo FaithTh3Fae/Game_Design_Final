@@ -79,7 +79,7 @@ pop_up_text = {
     ],
     "phase": [
         "You got the Phase ability!",
-        "With this ability you can phase through any stationary hazards by holding Left Shift.",
+        "With this ability you can phase through any stationary hazards by pressing Left Shift.",
     ],
     "smash": [
         "You got the SMASH ability!",
