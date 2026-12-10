@@ -1,8 +1,8 @@
-from pdb import line_prefix
-from re import L
-
+from pgzero.clock import schedule_interval
+from pgzero.tilemaps import Tile
 import pgzrun
 from pgzero.builtins import *
+import copy
 
 TILE_SIZE = 16
 MAP_WIDTH = 70
@@ -11,12 +11,15 @@ SCALE = 7
 
 WIDTH = 1920
 HEIGHT = 1080
+FULLSCREEN = True
 
-# 0 = falling; 1 = landing; 2 = idle
+# 0 = falling; 1 = landing; 2 = idle; 3 = Disapear; 4 = reappear
 player_sprites = [
     Sprite("ball", frame_width=32, frame_height=32, row=0, frames=4, fps=4, loop=False),
     Sprite("ball", frame_width=32, frame_height=32, row=1, frames=4, fps=16, loop=False),
     Sprite("ball", frame_width=32, frame_height=32, row=2, frames=1, fps=2, loop=False),
+    Sprite("ball", frame_width=32, frame_height=32, row=3, frames=5, fps=10, loop=False),
+    Sprite("ball", frame_width=32, frame_height=32, row=4, frames=5, fps=10, loop=False),
 ]
 fall_particles_sprites = Sprite("fall_particles", frame_width=32, frame_height=32, row=0, frames=4, fps=6)
 wall_particles_sprites = Sprite("wall_particles", frame_width=16, frame_height=16, row=0, frames=4, fps=6, loop=False)
@@ -29,7 +32,7 @@ wall_particles = [
     Actor(wall_particles_sprites, scale=7),
 ]
 maps_index = 0
-maps = ["tutorial.tmx", "level1.tmx"]
+maps = ["tutorial.tmx", "level1.tmx", "Level2.tmx"]
 level = load_tile_map(maps[maps_index], scale=7)
 background = level["background"]
 winhole = level["winhole"]
@@ -38,25 +41,38 @@ walls = level["walls"]
 hazards = level["Hazards"]
 removeable_walls = level["removeable_walls"]
 doors = level["doors"]
-starts_x = [12, 38]
-starts_y = [16, 38]
-phase_cords = [(13, 26), (14, 39)]
-fall_cords = [(11, 12), (38, 48)]
-smash_cords = [(25, 49), (24, 24)]
-key_cords = [(0, 0), (22, 15)]
-doors_pos = {0: [(0, 0)], 1: [(29, 23), (29, 24)]}
+starts_x = [12, 38, 34]
+starts_y = [16, 38, 10]
+phase_cords = [(13, 26), (14, 39), (42, 35)]
+fall_cords = [(11, 12), (38, 48), (0, 0)]
+smash_cords = [(25, 49), (24, 24), (0, 0)]
+foresight_cords = [(16, 12), (58, 46), (34, 13)]
+key_cords = [(0, 0), (22, 15), (48, 13)]
+doors_pos = {0: [(0, 0)], 1: [(29, 23), (29, 24)], 2: [(35, 54), (36, 54), (37, 54)]}
 current_door_pos = []
 doors_index = 0
+# dash_through_cords = {
+#     0: [(0, 0)],
+#     1: [(0, 0)],
+#     2: [(22, 23), (23, 23), (24, 23), (31, 23), (32, 23), (33, 23), (40, 23), (41, 23), (47, 23), (48, 23)],
+# }
+# current_dash_blocks = []
+# dash_blocks_index = 0
 
 gravity = 0.5
 smash_ability = False
 fall_speed_ability = False
 phase_ability = False
+foresight_ability = False
+foresighting = False
 phasing = False
 inAir = False
 item_collect = False
 key_gotten = False
 fastfall = False
+dash = False
+camTranslation = 0
+
 
 pop_up_box = Rect(600, HEIGHT - 270, 800, 200)
 pop_up_text = {
@@ -73,6 +89,7 @@ pop_up_text = {
         "You got the SMASH ability!",
         "With this ability you can SMASH through breakable walls when fast falling.",
     ],
+    "foresight": ["You got the Foresight ability!", "By pressing Left Control you can see further ahead."],
     "key": ["You got a key! A door should now be open."],
 }
 current_line = []
@@ -105,6 +122,12 @@ def start():
         maps_index, \
         doors_index, \
         current_door_pos, \
+        foresight_ability, \
+        current_dash_blocks, \
+        dash_blocks_index, \
+        WIDTH, \
+        HEIGHT, \
+        camTranslation, \
         i
 
     # to reset when game restarts
@@ -118,6 +141,7 @@ def start():
     hazards = level["Hazards"]
     removeable_walls = level["removeable_walls"]
     doors = level["doors"]
+    camTranslation = 0
 
     player.pos = level.map_to_pos(starts_x[maps_index], starts_y[maps_index])
     for wall_particle in wall_particles:
@@ -126,22 +150,29 @@ def start():
         wall_particle.velocity_y = 0
     player.velocity_x = 0
     player.velocity_y = 0
+    player.scale = 2.0
 
     gravity = 0.5
     i = 0
     smash_ability = False
     fall_speed_ability = False
     phase_ability = False
+    foresight_ability = False
     phasing = False
     inAir = False
     item_collect = False
     key_gotten = False
+
+    WIDTH = 1920
+    HEIGHT = 1080
 
     current_line = []
     line_index = 0
     in_window = False
     current_door_pos = []
     doors_index = 0
+    current_dash_blocks = []
+    dash_blocks_index = 0
 
 
 def draw():
@@ -190,6 +221,7 @@ def draw():
                     fontsize=100,
                     color="white",
                 )
+
         case "Pop Up":
             screen.clear()
             level.draw()
@@ -198,7 +230,7 @@ def draw():
 
 
 def update():
-    global gravity, phase_ability, phasing, fastfall
+    global gravity, phase_ability, phasing, fastfall, camTranslation
 
     if game.state == "lost":
         return
@@ -206,8 +238,18 @@ def update():
         return
     if game.state == "win level":
         return
+    if game.state == "You":
+        return
+
+    if foresighting:
+        camTranslation += TILE_SIZE * SCALE * 4.5
+
+    camTranslation *= 0.5
+    player.y += camTranslation
 
     level.follow(player, wall_particles)
+
+    player.y -= camTranslation
 
     player.velocity_y += gravity
     # Cap speed if not gotten fall ability
@@ -215,23 +257,8 @@ def update():
         player.velocity_y = 55
     player.x += player.velocity_x
     player.y += player.velocity_y
+    nonCollisionBasedAbilities()
     collisions()
-
-    if keyboard.LSHIFT and phase_ability:
-        phasing = True
-    else:
-        phasing = False
-
-    if inAir and fall_speed_ability:
-        if keyboard.UP:
-            gravity = 0.1
-            fastfall = False
-        elif keyboard.DOWN:
-            gravity = 1
-            fastfall = True
-        else:
-            gravity = 0.5
-            fastfall = False
     animations()
 
     fall_particles.bottom = player.bottom + 5
@@ -248,14 +275,15 @@ def on_key_down(key):
         toggle_phasing, \
         line_index, \
         in_window, \
-        maps_index
+        maps_index, \
+        dash
 
     if key == keys.RIGHT:
-        level.rotate(90, around=player, duration=0.25)
+        level.rotate(90, around=player, others=wall_particles, duration=0.25)
     if key == keys.LEFT:
-        level.rotate(-90, around=player, duration=0.25)
+        level.rotate(-90, around=player, others=wall_particles, duration=0.25)
     if key == keys.SPACE:
-        level.rotate(180, around=player, duration=0.25)
+        level.rotate(180, around=player, others=wall_particles, duration=0.25)
 
     if key == keys.RETURN:
         match game.state:
@@ -285,6 +313,13 @@ def on_key_down(key):
             phase_ability = True
     if key == keys.KP_4:
         game.state = "win level"
+    if key == keys.KP_5:
+        print(f"""Background: {len(background)}\n
+                Walls: {len(walls)}\n
+                Removeable Walls: {len(removeable_walls)}\n
+                Doors: {len(doors)}\n
+                Hazards: {len(hazards)}\n
+                Winhole: {len(winhole)}""")
 
 
 i = 0
@@ -303,13 +338,30 @@ def collisions():
         key_gotten, \
         current_door_pos, \
         doors_index, \
+        foresight_ability, \
+        dash, \
         i
 
     # Walls
     collision_index_walls = player.collidelist(walls)
+
+    def move_below():
+        player.y = walls[collision_index_walls].bottom
+
     if collision_index_walls != -1:
-        player.bottom = walls[collision_index_walls].top
-        player.velocity_y = 0
+        if walls[collision_index_walls].tile_col == 14 and walls[collision_index_walls].tile_row == 12:
+            dash = True
+            if dash:
+                if keyboard.DOWN:
+                    sounds.teleport.play()
+                    player.top = walls[collision_index_walls].bottom
+                    dash = False
+                else:
+                    player.bottom = walls[collision_index_walls].top
+                    player.velocity_y = 0
+        else:
+            player.bottom = walls[collision_index_walls].top
+            player.velocity_y = 0
 
     # Removeable Walls + Smash Ability
     collision_index_removeablewalls = player.collidelist(removeable_walls)
@@ -332,6 +384,7 @@ def collisions():
     elif collision_index_hazards != -1:
         return
 
+    # Doors
     collision_index_doors = player.collidelist(doors)
     if collision_index_doors != -1 and key_gotten is False:
         player.bottom = doors[collision_index_doors].top
@@ -378,6 +431,13 @@ def collisions():
             line_index = 0
             in_window = True
             game.state = "Pop Up"
+        elif player_map_pos == foresight_cords[maps_index]:
+            collectables.pop(collision_index_collectables)
+            foresight_ability = True
+            current_line = pop_up_text["foresight"]
+            line_index = 0
+            in_window = True
+            game.state = "Pop Up"
         else:
             return
 
@@ -393,6 +453,36 @@ def collisions():
         inAir = False
 
 
+def nonCollisionBasedAbilities():
+    global phasing, gravity, fastfall, foresighting, WIDTH, HEIGHT, resize_index
+
+    if keyboard.LSHIFT and phase_ability:
+        phasing = True
+    else:
+        phasing = False
+
+    if inAir and fall_speed_ability:
+        if keyboard.UP:
+            gravity = 0.1
+            fastfall = False
+        elif keyboard.DOWN:
+            gravity = 1
+            fastfall = True
+        else:
+            gravity = 0.5
+            fastfall = False
+
+    if foresight_ability:
+        resize_index = 0
+        scaleFactor = 5 / 7
+        resetScaleFactor = 7 / 5
+        row, col = level.pos_to_map(player.x, player.y)
+        if keyboard.LCTRL:
+            foresighting = True
+        else:
+            foresighting = False
+
+
 def drawPopUpBox():
     if in_window:
         screen.draw.filled_rect(pop_up_box, color="black")
@@ -404,6 +494,14 @@ def drawPopUpBox():
             color="white",
             fontname="pixel_font",
             fontsize=46,
+        )
+        screen.draw.text(
+            "Press Enter",
+            bottomright=(pop_up_box.right - 20, pop_up_box.bottom - 20),
+            width=pop_up_box.width - 40,
+            color="white",
+            fontname="pixel_font",
+            fontsize=24,
         )
 
 
