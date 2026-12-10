@@ -26,13 +26,9 @@ wall_particles_sprites = Sprite("wall_particles", frame_width=16, frame_height=1
 
 player = Actor(player_sprites[2], scale=2)
 fall_particles = Actor(fall_particles_sprites, scale=3)
-wall_particles = [
-    Actor(wall_particles_sprites, scale=7),
-    Actor(wall_particles_sprites, scale=7),
-    Actor(wall_particles_sprites, scale=7),
-]
+wall_particles = []
 maps_index = 0
-maps = ["tutorial.tmx", "level1.tmx", "Level2.tmx"]
+maps = ["tutorial.tmx", "level1.tmx", "Level2.tmx", "level3.tmx"]
 level = load_tile_map(maps[maps_index], scale=7)
 background = level["background"]
 winhole = level["winhole"]
@@ -41,23 +37,22 @@ walls = level["walls"]
 hazards = level["Hazards"]
 removeable_walls = level["removeable_walls"]
 doors = level["doors"]
-starts_x = [12, 38, 34]
-starts_y = [16, 38, 10]
-phase_cords = [(13, 26), (14, 39), (42, 35)]
-fall_cords = [(11, 12), (38, 48), (0, 0)]
-smash_cords = [(25, 49), (24, 24), (0, 0)]
-foresight_cords = [(16, 12), (58, 46), (34, 13)]
-key_cords = [(0, 0), (22, 15), (48, 13)]
-doors_pos = {0: [(0, 0)], 1: [(29, 23), (29, 24)], 2: [(35, 54), (36, 54), (37, 54)]}
+starts_x = [12, 38, 36, 12]
+starts_y = [16, 38, 12, 13]
+phase_cords = [(13, 26), (14, 39), (42, 35), (39, 21)]
+fall_cords = [(11, 12), (38, 48), (21, 40), (30, 41)]
+smash_cords = [(25, 49), (24, 24), (48, 50), (9, 40)]
+foresight_cords = [(0, 0), (0, 0), (36, 16), (30, 21)]
+key_cords = [(0, 0), (22, 15), (48, 13), (31, 48)]
+doors_pos = {
+    0: [(0, 0)],
+    1: [(29, 23), (29, 24)],
+    2: [(35, 54), (36, 54), (37, 54)],
+    3: [(31, 12), (31, 13), (31, 14), (39, 12), (39, 13), (39, 14)],
+}
 current_door_pos = []
 doors_index = 0
-# dash_through_cords = {
-#     0: [(0, 0)],
-#     1: [(0, 0)],
-#     2: [(22, 23), (23, 23), (24, 23), (31, 23), (32, 23), (33, 23), (40, 23), (41, 23), (47, 23), (48, 23)],
-# }
-# current_dash_blocks = []
-# dash_blocks_index = 0
+phasing_seconds = 0
 
 gravity = 0.5
 smash_ability = False
@@ -125,6 +120,8 @@ def start():
         foresight_ability, \
         current_dash_blocks, \
         dash_blocks_index, \
+        foresighting, \
+        phasing_seconds, \
         WIDTH, \
         HEIGHT, \
         camTranslation, \
@@ -144,6 +141,7 @@ def start():
     camTranslation = 0
 
     player.pos = level.map_to_pos(starts_x[maps_index], starts_y[maps_index])
+    wall_particles = []
     for wall_particle in wall_particles:
         wall_particle.pos = level.map_to_pos(0, 0)
         wall_particle.isShowing = False
@@ -153,11 +151,12 @@ def start():
     player.scale = 2.0
 
     gravity = 0.5
-    i = 0
+
     smash_ability = False
     fall_speed_ability = False
     phase_ability = False
     foresight_ability = False
+    foresighting = False
     phasing = False
     inAir = False
     item_collect = False
@@ -165,6 +164,8 @@ def start():
 
     WIDTH = 1920
     HEIGHT = 1080
+    music.play("a_part_falling_ultrakill")
+    music.set_volume(0.1)
 
     current_line = []
     line_index = 0
@@ -173,6 +174,7 @@ def start():
     doors_index = 0
     current_dash_blocks = []
     dash_blocks_index = 0
+    phasing_seconds = 0
 
 
 def draw():
@@ -185,10 +187,20 @@ def draw():
                 fall_particles.draw()
             player.draw()
 
+            if phasing:
+                screen.draw.text(
+                    f"Phase Seconds: {phasing_seconds}s",
+                    topright=(WIDTH - 50, 50),
+                    fontname="pixel_font",
+                    fontsize=46,
+                )
+
         case "lost":
             screen.clear()
-            level.draw()
-            screen.draw.text("Game Over", (WIDTH // 2, HEIGHT // 2), fontsize=36, color="red")
+            screen.fill("black")
+            screen.draw.text(
+                "Game Over", center=(WIDTH // 2, HEIGHT // 2), fontsize=92, fontname="pixel_font", color="red"
+            )
 
         case "win level":
             screen.clear()
@@ -229,17 +241,24 @@ def draw():
             drawPopUpBox()
 
 
+updateRunOnce = True
+
+
 def update():
-    global gravity, phase_ability, phasing, fastfall, camTranslation
+    global gravity, phase_ability, phasing, fastfall, camTranslation, updateRunOnce
 
     if game.state == "lost":
+        music.pause()
+        if updateRunOnce:
+            sounds.game_over.play()
+            updateRunOnce = False
         return
     if game.state == "Pop Up":
         return
     if game.state == "win level":
+        music.pause()
         return
-    if game.state == "You":
-        return
+    updateRunOnce = True
 
     if foresighting:
         camTranslation += TILE_SIZE * SCALE * 4.5
@@ -265,6 +284,9 @@ def update():
     fall_particles.x = player.x
 
 
+music_toggle = True
+
+
 def on_key_down(key):
     global \
         smash_ability, \
@@ -276,7 +298,9 @@ def on_key_down(key):
         line_index, \
         in_window, \
         maps_index, \
-        dash
+        phasing_seconds, \
+        dash, \
+        music_toggle
 
     if key == keys.RIGHT:
         level.rotate(90, around=player, others=wall_particles, duration=0.25)
@@ -295,34 +319,48 @@ def on_key_down(key):
             case "win level":
                 maps_index += 1
                 game.restart()
+    if key == keys.M:
+        if music_toggle:
+            music.pause()
+            music_toggle = False
+        else:
+            music.unpause()
+            music_toggle = True
 
-    if key == keys.KP_1:
-        if fall_speed_ability:
-            fall_speed_ability = False
-        else:
-            fall_speed_ability = True
-    if key == keys.KP_2:
-        if smash_cords:
-            smash_ability = False
-        else:
-            smash_ability = True
-    if key == keys.KP_3:
-        if phase_ability:
-            phase_ability = False
-        else:
-            phase_ability = True
-    if key == keys.KP_4:
-        game.state = "win level"
-    if key == keys.KP_5:
-        print(f"""Background: {len(background)}\n
-                Walls: {len(walls)}\n
-                Removeable Walls: {len(removeable_walls)}\n
-                Doors: {len(doors)}\n
-                Hazards: {len(hazards)}\n
-                Winhole: {len(winhole)}""")
+    if key == keys.LSHIFT and phase_ability:
+        if phasing_seconds == 0:
+            phasing_seconds = 3
+
+    # Dev Keys for if you get stuck:
+
+    # if key == keys.KP_1:
+    #     if fall_speed_ability:
+    #         fall_speed_ability = False
+    #     else:
+    #         fall_speed_ability = True
+    # if key == keys.KP_2:
+    #     if smash_cords:
+    #         smash_ability = False
+    #     else:
+    #         smash_ability = True
+    # if key == keys.KP_3:
+    #     if phase_ability:
+    #         phase_ability = False
+    #     else:
+    #         phase_ability = True
+    # if key == keys.KP_4:
+    #     game.state = "win level"
+    # if key == keys.KP_5:
+    #     print(f"""Background: {len(background)}\n
+    #             Walls: {len(walls)}\n
+    #             Removeable Walls: {len(removeable_walls)}\n
+    #             Doors: {len(doors)}\n
+    #             Hazards: {len(hazards)}\n
+    #             Winhole: {len(winhole)}""")
 
 
 i = 0
+runOnce = False
 
 
 def collisions():
@@ -340,6 +378,7 @@ def collisions():
         doors_index, \
         foresight_ability, \
         dash, \
+        runOnce, \
         i
 
     # Walls
@@ -349,7 +388,12 @@ def collisions():
         player.y = walls[collision_index_walls].bottom
 
     if collision_index_walls != -1:
-        if walls[collision_index_walls].tile_col == 14 and walls[collision_index_walls].tile_row == 12:
+        if (
+            walls[collision_index_walls].tile_col == 14
+            and walls[collision_index_walls].tile_row == 12
+            or walls[collision_index_walls].tile_col == 15
+            and walls[collision_index_walls].tile_row == 12
+        ):
             dash = True
             if dash:
                 if keyboard.DOWN:
@@ -367,12 +411,11 @@ def collisions():
     collision_index_removeablewalls = player.collidelist(removeable_walls)
     if collision_index_removeablewalls != -1:
         if smash_ability and player.velocity_y > 40 and fastfall:
-            if i not in range(len(wall_particles)):
-                i = 0
-            wall_particles[i].pos = removeable_walls[collision_index_removeablewalls].pos
-            wall_particles[i].isShowing = True
+            wall_particles.append(Actor(wall_particles_sprites, scale=7))
+            wall_particles[-1].pos = removeable_walls[collision_index_removeablewalls].pos
+            wall_particles[-1].isShowing = True
             removeable_walls.pop(collision_index_removeablewalls)
-            i += 1
+            sounds.smash.play()
             return
         player.bottom = removeable_walls[collision_index_removeablewalls].top
         player.velocity_y = 0
@@ -403,6 +446,8 @@ def collisions():
     if collision_index_collectables != -1:
         # Where abilities are located:
         # (11, 12) = falling control ; (13, 26) = phase ability ; (25, 49) = smash ability
+        sounds.power_up.set_volume(0.2)
+        sounds.power_up.play()
         if player_map_pos == fall_cords[maps_index]:
             collectables.pop(collision_index_collectables)
             fall_speed_ability = True
@@ -449,15 +494,27 @@ def collisions():
     # Falling Detection
     if collision_index_hazards == -1 and collision_index_walls == -1 and collision_index_removeablewalls == -1:
         inAir = True
+        if runOnce is False:
+            sounds.landing.stop()
+            sounds.falling_sound.set_volume(0.2)
+            sounds.falling_sound.play()
+            runOnce = True
     else:
         inAir = False
+        if runOnce:
+            sounds.falling_sound.fadeout(350)
+            sounds.landing.set_volume(0.2)
+            sounds.landing.play()
+            runOnce = False
 
 
 def nonCollisionBasedAbilities():
-    global phasing, gravity, fastfall, foresighting, WIDTH, HEIGHT, resize_index
+    global phasing, gravity, fastfall, foresighting, WIDTH, HEIGHT, resize_index, phasing_seconds
 
-    if keyboard.LSHIFT and phase_ability:
+    if phasing_seconds > 0:
         phasing = True
+        if game.frame_count % 60 == 0:
+            phasing_seconds -= 1
     else:
         phasing = False
 
@@ -525,14 +582,13 @@ def animations():
     else:
         fall_particles_sprites.fps = 2
 
-    if wall_particles[i].isShowing:
-        wall_particles[i].velocity_y = player.velocity_y
-        wall_particles[i].y += wall_particles[i].velocity_y
-
 
 def draw_list(list):
-    for i in range(len(list)):
-        list[i].draw()
+    if len(list) == 0:
+        return
+    else:
+        for i in range(len(list)):
+            list[i].draw()
 
 
 pgzrun.go()
