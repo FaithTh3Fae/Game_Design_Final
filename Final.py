@@ -468,8 +468,6 @@ def collisions():
     player_map_pos = level.pos_to_map(player.x, player.y)
     collision_index_collectables = player.collidelist(collectables)
     if collision_index_collectables != -1:
-        # Where abilities are located:
-        # (11, 12) = falling control ; (13, 26) = phase ability ; (25, 49) = smash ability
         sounds.power_up.set_volume(0.2)
         sounds.power_up.play()
         if player_map_pos == fall_cords[maps_index]:
